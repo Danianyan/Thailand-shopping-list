@@ -76,7 +76,7 @@ a { color: var(--blue); word-break: break-all; }
 .icon-btn .dot { position: absolute; top: 9px; right: 9px; width: 9px; height: 9px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
 .search { position: relative; margin-top: 2px; }
 .search .ic { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--faint); pointer-events: none; }
-.search input { width: 100%; height: 44px; padding: 0 12px 0 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); -webkit-appearance: none; appearance: none; }
+.search input { width: 100%; height: 44px; padding: 0 46px 0 40px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); -webkit-appearance: none; appearance: none; }
 .search input::placeholder { color: var(--faint); }
 .search input:focus { outline: 2px solid var(--accent); outline-offset: 0; }
 
@@ -292,12 +292,34 @@ details.card[open] summary { margin-bottom: 8px; }
 .lnk.add .ic { color: var(--muted); }
 .spot .note.tap { border-radius: 8px; margin-left: -4px; margin-right: -4px; padding: 2px 4px; }
 
+/* search clear button */
+.search input::-webkit-search-cancel-button, .search input::-webkit-search-decoration { -webkit-appearance: none; display: none; }
+.qclear { position: absolute; right: 5px; top: 50%; transform: translateY(-50%); width: 34px; height: 34px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: var(--soft); color: var(--muted); }
+.search .qclear .ic { position: static; transform: none; width: 16px; height: 16px; color: inherit; }
+/* quiet text button */
+.linkbtn { display: block; margin: 14px auto 0; padding: 10px 8px; color: var(--muted); font-size: .9rem; text-decoration: underline; text-underline-offset: 3px; }
+/* swipe right: duplicate */
+.swdup { position: absolute; top: 0; bottom: 0; left: 0; width: 88px; display: flex; align-items: center; justify-content: center; gap: 6px; background: var(--blue); color: var(--bg); font-weight: 700; font-size: .9rem; }
+.swdup .ic { width: 18px; height: 18px; }
+.irow.openL { transform: translateX(88px); }
+/* one receipt, several items */
+.alrow { display: flex; align-items: center; gap: 10px; padding: 6px 0; border-top: 1px solid var(--line); }
+.alchk { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; min-height: 44px; }
+.alchk input { width: 22px; height: 22px; flex: none; accent-color: var(--accent); }
+.aln { overflow-wrap: anywhere; font-size: .95rem; }
+.al-paid { width: 104px; flex: none; text-align: right; }
+/* spending headline */
+.need { display: flex; flex-direction: column; gap: 2px; margin-bottom: 14px; }
+.need b { font-family: var(--mono); font-weight: 500; font-size: 1.9rem; font-variant-numeric: tabular-nums; }
+.need small { font-family: var(--mono); font-size: .78rem; color: var(--muted); }
+
 </style></head><body>
 <header class="topbar"><div class="wrap">
   <div class="bar" id="bar"></div>
   <div class="search" id="searchRow" hidden>
     <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
     <input id="q" type="search" placeholder="Search items, stores, malls" autocomplete="off" autocapitalize="off" enterkeyhint="search" aria-label="Search">
+    <button class="qclear" id="qClear" data-act="clearSearch" aria-label="Clear search" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   </div>
 </div></header>
 <div class="wrap"><div id="banner"></div><main id="content"><p class="muted" style="padding:24px 4px">Loading your list…</p></main></div>
@@ -338,6 +360,7 @@ const ICON = {
   bag: '<path d="M5 8h14l-1 12H6zM9 8V6a3 3 0 0 1 6 0v2"/>', wallet: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6"/>',
   edit: '<path d="M4 20h4L19 9l-4-4L4 16zM13 7l4 4"/>', trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h9"/>',
   more: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>'
 };
 const ic = (k, c) => '<svg class="ic ' + (c || '') + '" viewBox="0 0 24 24" aria-hidden="true">' + ICON[k] + '</svg>';
@@ -426,8 +449,15 @@ function normalize(d) {
 /* ================= lookups ================= */
 const byId = (arr, id) => arr.find(x => x.id === id) || null;
 const kindHue = name => { const k = S.kinds.find(k => k.name === name); return k ? k.hue : 'slate'; };
-const storeItems = sid => S.items.filter(i => i.storeId === sid);
-const spotItems = pid => S.items.filter(i => i.spotId === pid);
+/* A mall spot and the store that IS that place (same name, or the only store linked) share one list. */
+function placeStore(sp) { const hs = headingStore(sp); if (hs) return hs; return sp.stores.length === 1 ? byId(S.stores, sp.stores[0]) : null; }
+function storeItems(sid) {
+  const ids = new Set(); S.locations.forEach(l => l.spots.forEach(p => { const ps = placeStore(p); if (ps && ps.id === sid) ids.add(p.id); }));
+  return S.items.filter(i => i.storeId === sid || (i.spotId && ids.has(i.spotId)));
+}
+function spotItems(pid) { const f = findSpot(pid); const ps = f ? placeStore(f.spot) : null; return S.items.filter(i => i.spotId === pid || (ps && i.storeId === ps.id)); }
+const ownStoreItems = sid => S.items.filter(i => i.storeId === sid);
+const ownSpotItems = pid => S.items.filter(i => i.spotId === pid);
 function findSpot(pid) { for (const l of S.locations) { const p = l.spots.find(p => p.id === pid); if (p) return { loc: l, spot: p }; } return null; }
 function storeSpots(sid) { const out = []; S.locations.forEach(l => l.spots.forEach(p => { if (p.stores.includes(sid)) out.push({ loc: l, spot: p }); })); return out; }
 function spotAllItems(sp) { const m = new Map(); spotItems(sp.id).forEach(i => m.set(i.id, i)); sp.stores.forEach(sid => storeItems(sid).forEach(i => m.set(i.id, i))); return Array.from(m.values()); }
@@ -437,6 +467,7 @@ function whereOf(i) {
   if (i.spotId) { const f = findSpot(i.spotId); return f ? f.spot.name + ' · ' + f.loc.name : ''; }
   return i.shop || '';
 }
+function spendPlace(i) { if (i.spotId) { const f = findSpot(i.spotId); const ps = f ? placeStore(f.spot) : null; if (ps) return ps.name; } return whereOf(i); }
 const cnt = items => ({ n: items.length, bought: items.filter(i => i.bought).length });
 const passItem = i => ui.filter === 'all' || (ui.filter === 'todo' ? !i.bought : i.bought);
 function passGroup(items) { if (ui.filter === 'all') return true; if (ui.filter === 'todo') return items.length === 0 || items.some(i => !i.bought); return items.some(i => i.bought); }
@@ -468,6 +499,7 @@ function itemRow(i, ctx) {
   const ref = i.photos.find(p => p.kind === 'ref');
   const sub = [i.note, ctx ? whereOf(i) : ''].filter(Boolean).join(' · ');
   return '<div class="item' + (i.bought ? ' done' : '') + '" data-id="' + esc(i.id) + '">' +
+    '<button class="swdup" data-act="swipeDup" data-id="' + esc(i.id) + '" tabindex="-1" aria-hidden="true">' + ic('copy') + 'Duplicate</button>' +
     '<button class="swdel" data-act="swipeDel" data-id="' + esc(i.id) + '" tabindex="-1" aria-hidden="true">' + ic('trash') + 'Delete</button><div class="irow">' +
     '<button class="chk" data-act="toggle" data-id="' + esc(i.id) + '" aria-label="' + (i.bought ? 'Bought. Tap to undo' : 'Mark as bought') + '"><i>' + ic('check') + '</i></button>' +
     '<button class="imain" data-act="editItem" data-id="' + esc(i.id) + '"><span class="tx"><span class="iname">' + esc(i.name) + '</span>' + (sub ? '<span class="isub">' + esc(sub) + '</span>' : '') + '</span>' +
@@ -564,9 +596,9 @@ function vSearch() {
   const stores = S.stores.filter(s => hit((s.name + ' ' + s.notes + ' ' + s.kind + ' ' + (s.address || '')).toLowerCase())).sort((a, b) => a.name.localeCompare(b.name));
   const spots = []; S.locations.forEach(l => l.spots.forEach(p => { if (hit((p.name + ' ' + p.note + ' ' + p.floor + ' ' + l.name).toLowerCase())) spots.push({ loc: l, spot: p }); }));
   let html = filterBar();
-  if (items.length) html += '<div class="gh"><span class="lbl">Items</span><span class="count">' + items.length + '</span></div><div class="card-items">' + itemsBlock(items.slice(0, 40), true) + '</div>';
   if (stores.length) html += '<div class="gh"><span class="lbl">Stores</span><span class="count">' + stores.length + '</span></div><div class="list">' + stores.slice(0, 30).map(storeRow).join('') + '</div>';
   if (spots.length) html += '<div class="gh"><span class="lbl">Spots in malls</span><span class="count">' + spots.length + '</span></div>' + spots.slice(0, 30).map(x => '<button class="where h-' + esc(x.loc.hue) + '" data-act="openSpot" data-loc="' + esc(x.loc.id) + '" data-id="' + esc(x.spot.id) + '"><span class="pill sm">' + esc(x.loc.name) + '</span><span class="t">' + (x.spot.floor ? esc(x.spot.floor) + ' · ' : '') + esc(x.spot.name) + '</span>' + ic('chev') + '</button>').join('');
+  if (items.length) html += '<div class="gh"><span class="lbl">Items</span><span class="count">' + items.length + '</span></div><div class="card-items">' + itemsBlock(items.slice(0, 40), true) + '</div>' + (items.length > 40 ? '<p class="kw" style="margin:8px 4px">Showing the first 40. Type a bit more to narrow it down.</p>' : '');
   if (!items.length && !stores.length && !spots.length) html += '<div class="empty"><b>Nothing found</b>Nothing matches “' + esc(ui.q.trim()) + '”.</div>';
   return { title: 'Thailand list', search: true, fab: null, html };
 }
@@ -586,17 +618,18 @@ function vSpending() {
   const left = cap ? cap - t.spent - t.toBuy : null;
   const bought = S.items.filter(i => i.bought).sort((a, b) => (b.boughtAt || '').localeCompare(a.boughtAt || '') || 0);
   const groups = []; bought.forEach(i => { const k = i.boughtAt || ''; let g = groups.find(x => x.k === k); if (!g) { g = { k, items: [] }; groups.push(g); } g.items.push(i); });
-  const by = new Map(); S.items.forEach(i => { const w = whereOf(i) || 'Other shops'; const g = by.get(w) || { p: 0, s: 0 }; if (i.bought) { g.s += i.paid || 0; g.p += i.est != null ? i.est : (i.paid || 0); } else if (i.est != null) g.p += i.est; by.set(w, g); });
+  const by = new Map(); S.items.forEach(i => { const w = spendPlace(i) || 'Other shops'; const g = by.get(w) || { p: 0, s: 0 }; if (i.bought) { g.s += i.paid || 0; g.p += i.est != null ? i.est : (i.paid || 0); } else if (i.est != null) g.p += i.est; by.set(w, g); });
   const byList = Array.from(by.entries()).filter(([, g]) => g.p > 0 || g.s > 0).sort((a, b) => b[1].p - a[1].p);
   return { title: 'Spending', search: false, fab: { label: 'Log a purchase', act: 'logBuy' },
-    html: '<section class="card"><div class="sum"><div><span class="lbl">Planned</span><b>' + thb(t.planned) + '</b><small>≈ ' + kwd(t.planned) + '</small></div>' +
-      '<div class="spent"><span class="lbl">Spent</span><b>' + thb(t.spent) + '</b><small>≈ ' + kwd(t.spent) + '</small></div>' +
-      '<div><span class="lbl">To buy</span><b>' + thb(t.toBuy) + '</b><small>≈ ' + kwd(t.toBuy) + '</small></div></div>' +
+    html: '<section class="card"><div class="need"><span class="lbl">Total you will need</span><b>' + thb(t.planned) + '</b><small>≈ ' + kwd(t.planned) + ' · ' + S.items.length + ' item' + (S.items.length === 1 ? '' : 's') + '</small></div>' +
+      '<div class="sum"><div class="spent"><span class="lbl">Spent</span><b>' + thb(t.spent) + '</b><small>≈ ' + kwd(t.spent) + '</small></div>' +
+      '<div><span class="lbl">Still to buy</span><b>' + thb(t.toBuy) + '</b><small>≈ ' + kwd(t.toBuy) + '</small></div>' +
+      '<div><span class="lbl">Bought</span><b>' + bought.length + '</b><small>of ' + S.items.length + ' items</small></div></div>' +
       '<div class="track' + (cap && t.spent + t.toBuy > cap ? ' over' : '') + '" role="img" aria-label="Spent and still to buy"><i class="s" style="width:' + sw + '%"></i><i class="t" style="width:' + tw + '%"></i></div>' +
-      (cap ? '<p class="cap' + (left < 0 ? ' bad' : '') + '">' + (left >= 0 ? '<b>' + thb(left) + '</b> left in your ' + thb(cap) + ' budget once everything on the list is bought.' : '<b>' + thb(-left) + '</b> over your ' + thb(cap) + ' budget if you buy everything on the list.') + '</p>' : '') +
+      (cap ? '<p class="cap' + (left < 0 ? ' bad' : '') + '">' + (cap - t.spent < 0 ? 'You have spent more than the money you entered. Update it when you get more. ' : 'Money left now: <b>' + thb(cap - t.spent) + '</b> (≈ ' + kwd(cap - t.spent) + '). ') + (left >= 0 ? 'Enough for everything still on the list, with <b>' + thb(left) + '</b> to spare.' : 'Short by <b>' + thb(-left) + '</b> (≈ ' + kwd(-left) + ') to buy everything still on the list.') + '</p>' : '<p class="cap">Enter the money you will have below to see if it covers everything.</p>') +
       (t.saved > 0 ? '<p class="cap">Paid <b>' + thb(t.saved) + '</b> under your estimates so far.</p>' : '') +
       (t.noPrice ? '<p class="cap">' + t.noPrice + ' item' + (t.noPrice === 1 ? '' : 's') + ' still to buy ' + (t.noPrice === 1 ? 'has' : 'have') + ' no price yet.</p>' : '') + '</section>' +
-      '<section class="card"><div class="frow"><label for="cap">Budget limit (THB)</label><input class="inp" id="cap" inputmode="decimal" placeholder="optional" value="' + (cap || '') + '"></div>' +
+      '<section class="card"><div class="frow"><label for="cap">Money I will have (THB)</label><input class="inp" id="cap" inputmode="decimal" placeholder="optional" value="' + (cap || '') + '"></div><p class="kw">' + (cap ? '≈ ' + kwd(cap) + '. ' : '') + 'Spent so far is subtracted for you. Raise it when you get more money.</p>' +
       '<div class="frow"><label for="fx">1 KWD =</label><input class="inp" id="fx" inputmode="decimal" value="' + S.fx + '" aria-describedby="fxh"></div><p class="kw" id="fxh">THB per KWD. Update it when you change money.</p>' +
       '<div class="frow" style="margin-top:14px"><label for="conv">Price check (THB)</label><input class="inp" id="conv" inputmode="decimal" placeholder="฿"></div><p class="kw" id="convOut" aria-live="polite"> </p></section>' +
       (byList.length ? '<details class="card"><summary>Planned by store</summary>' + byList.map(([w, g]) => '<div class="byrow"><span>' + esc(w) + '</span><span>' + thb(g.s) + ' / ' + thb(g.p) + '</span></div>').join('') + '<p class="kw">Spent / planned</p></details>' : '') +
@@ -626,7 +659,7 @@ function render() {
   const bar = $('#bar');
   bar.innerHTML = (v.back ? '<button class="back" data-act="back">' + ic('back') + 'Back</button>' : '') + '<h1 id="title">' + (v.back ? '' : esc(v.title)) + '</h1>' +
     '<button class="icon-btn" data-act="settings" aria-label="Backup and settings">' + ic('sliders') + '<span class="dot" id="gearDot" hidden></span></button>';
-  $('#searchRow').hidden = !(root && v.search);
+  $('#searchRow').hidden = !(root && v.search); const qc = $('#qClear'); if (qc) qc.hidden = !ui.q;
   $('#content').innerHTML = v.html;
   $$('.tab').forEach(b => { const on = b.dataset.tab === ui.tab; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   const fab = $('#fab');
@@ -699,10 +732,11 @@ function drawItemSheet() {
       '<label class="fld"><span>Date</span><input id="f-date" type="date" value="' + esc(d.boughtAt || todayStr()) + '"></label></div><p class="kw" id="paidKw"></p>' +
       '<div data-grids>' + photoSection(d.photos, 'receipt', 'draft', 'Receipts') + '</div>' +
       '<button class="btn wide line" data-act="unbuyDraft">Mark as not bought</button></div>'
-      : '<button class="btn wide good" data-act="buyDraft">' + ic('check') + 'Mark as bought</button>') +
+      : (c.isNew ? '<button class="linkbtn" data-act="buyDraft">Already bought it? Log it as bought</button>' : '<button class="btn wide line" data-act="buyDraft">' + ic('check') + 'Mark as bought</button>')) +
+    (!c.isNew ? '<button class="btn wide line" data-act="dupDraft" style="margin-top:10px">' + ic('copy') + 'Duplicate this item</button>' : '') +
     '<p class="err" id="f-err" hidden></p></div>' +
     '<div class="sheet-foot">' + (!c.isNew ? '<button class="btn ' + (c.armed ? 'danger' : 'ghost') + '" data-act="delItem" style="flex:none;padding:0 14px" aria-label="Delete item">' + ic('trash') + (c.armed ? 'Tap again' : '') + '</button>' : '') +
-    '<button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary" data-act="saveItem">Save</button></div>');
+    '<button class="btn" data-act="closeSheet">Cancel</button><button class="btn primary" data-act="saveItem">' + (c.isNew ? (d.bought ? 'Save purchase' : 'Add to list') : 'Save') + '</button></div>');
   updateKw();
 }
 function updateKw() {
@@ -732,6 +766,16 @@ function deleteItem() {
   S.items = S.items.filter(i => i.id !== c.d.id); c.staged.forEach(id => photoDel(id)); c.cancel = null; save(); closeSheet(); render(); toast('Item deleted');
 }
 
+/* ---- duplicate an item (reference photos are copied, receipts and bought state are not) ---- */
+async function dupFrom(src) {
+  closeSwipes();
+  const copy = newItem({ name: (src.name || 'Item') + ' (copy)', storeId: src.storeId || null, spotId: src.spotId || null, note: src.note || '', est: src.est != null ? src.est : null });
+  const ids = [];
+  for (const p of (src.photos || []).filter(p => p.kind === 'ref')) { try { const rec = await photoGet(p.id); if (!rec) continue; const id = uid('ph'); await photoPut(id, rec); copy.photos.push({ id, kind: 'ref' }); ids.push(id); } catch (e) {} }
+  closeSheet(); openItemSheet(copy, true); ids.forEach(id => sheetCtx.staged.add(id));
+  setTimeout(() => { const n = $('#f-name', sheetRoot()); if (n) { n.focus(); n.select(); } }, 80);
+}
+
 /* ---- quick delete from a swipe, with undo ---- */
 let pendingDel = null;
 function commitDelete() { if (!pendingDel) return; const p = pendingDel; pendingDel = null; clearTimeout(p.timer); p.item.photos.forEach(ph => photoDel(ph.id)); }
@@ -749,29 +793,29 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) commi
 
 /* ---- swipe a row left to reveal Delete ---- */
 const SWW = 88; let sw = null, swQuiet = 0;
-function closeSwipes(except) { $$('.irow.open').forEach(r => { if (r !== except) r.classList.remove('open'); }); }
+function closeSwipes(except) { $$('.irow.open, .irow.openL').forEach(r => { if (r !== except) r.classList.remove('open', 'openL'); }); }
 document.addEventListener('pointerdown', e => {
   if (e.pointerType === 'mouse' && e.button !== 0) return;
-  const row = e.target.closest && e.target.closest('.irow'); if (!row || e.target.closest('.swdel')) { sw = null; return; }
-  sw = { row, x: e.clientX, y: e.clientY, id: e.pointerId, lock: null, x0: row.classList.contains('open') ? -SWW : 0, cur: 0 };
+  const row = e.target.closest && e.target.closest('.irow'); if (!row || e.target.closest('.swdel, .swdup')) { sw = null; return; }
+  sw = { row, x: e.clientX, y: e.clientY, id: e.pointerId, lock: null, x0: row.classList.contains('open') ? -SWW : row.classList.contains('openL') ? SWW : 0, cur: 0 };
 });
 document.addEventListener('pointermove', e => {
   if (!sw || e.pointerId !== sw.id) return;
   const dx = e.clientX - sw.x, dy = e.clientY - sw.y;
   if (!sw.lock) { if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return; sw.lock = Math.abs(dx) > Math.abs(dy) * 1.5 ? 'x' : 'y'; if (sw.lock === 'x') { closeSwipes(sw.row); sw.row.style.transition = 'none'; } }
   if (sw.lock !== 'x') return;
-  sw.cur = Math.max(-SWW - 20, Math.min(0, sw.x0 + dx)); sw.row.style.transform = 'translateX(' + sw.cur + 'px)';
+  sw.cur = Math.max(-SWW - 20, Math.min(SWW + 20, sw.x0 + dx)); sw.row.style.transform = 'translateX(' + sw.cur + 'px)';
 });
 function endSwipe(e) {
   if (!sw || (e && e.pointerId !== sw.id)) return;
   const s = sw; sw = null; if (s.lock !== 'x') return;
-  s.row.style.transition = ''; s.row.style.transform = ''; s.row.classList.toggle('open', s.cur < -SWW / 2); swQuiet = Date.now() + 350;
+  s.row.style.transition = ''; s.row.style.transform = ''; s.row.classList.remove('open', 'openL'); if (s.cur < -SWW / 2) s.row.classList.add('open'); else if (s.cur > SWW / 2) s.row.classList.add('openL'); swQuiet = Date.now() + 350;
 }
 document.addEventListener('pointerup', endSwipe); document.addEventListener('pointercancel', endSwipe);
 document.addEventListener('click', e => {
   if (Date.now() < swQuiet) { e.stopPropagation(); e.preventDefault(); return; }
-  const open = document.querySelector('.irow.open');
-  if (open && !e.target.closest('.swdel')) { open.classList.remove('open'); e.stopPropagation(); e.preventDefault(); }
+  const open = document.querySelector('.irow.open, .irow.openL');
+  if (open && !e.target.closest('.swdel, .swdup')) { open.classList.remove('open', 'openL'); e.stopPropagation(); e.preventDefault(); }
 }, true);
 
 /* ---- quick "bought it" sheet ---- */
@@ -783,9 +827,20 @@ function openBuySheet(item) {
     '<div class="fld"><span class="fl">Discount</span><div class="chips">' + [10, 20, 30, 50].map(p => '<button type="button" class="chip" data-act="disc" data-v="' + p + '" aria-pressed="false">' + p + '% off</button>').join('') + '</div></div>' +
     '<label class="fld"><span>You paid (THB)</span><input id="b-paid" inputmode="decimal" value="' + (tag == null ? '' : tag) + '"></label><p class="kw" id="b-kw"></p>' +
     '<label class="fld"><span>Date</span><input id="b-date" type="date" value="' + todayStr() + '"></label>' +
-    '<div data-grids>' + photoSection([], 'receipt', 'draft', 'Receipt photo') + '</div><p class="err" id="f-err" hidden></p></div>' +
+    '<div data-grids>' + photoSection([], 'receipt', 'draft', 'Receipt photo') + '</div>' + alsoBox(item) + '<p class="err" id="f-err" hidden></p></div>' +
     '<div class="sheet-foot"><button class="btn" data-act="closeSheet">Cancel</button><button class="btn good" data-act="confirmBuy">Mark bought</button></div>');
   buyKw();
+}
+function alsoBox(item) {
+  const pool = item.storeId ? storeItems(item.storeId) : item.spotId ? spotItems(item.spotId) : [];
+  const others = pool.filter(o => !o.bought && o.id !== item.id).slice(0, 30);
+  if (!others.length) return '';
+  return '<div class="fld" style="margin-top:16px"><span class="fl">Same receipt, other items?</span></div><p class="kw" style="margin:-4px 0 6px">Tick what else you bought in this shop. The receipt photo and date are shared. Change a price if it was different.</p>' +
+    others.map(o => '<div class="alrow"><label class="alchk"><input type="checkbox" data-id="' + esc(o.id) + '"><span class="aln">' + esc(o.name) + '</span></label><input class="inp al-paid" inputmode="decimal" aria-label="Price paid for ' + esc(o.name) + '" data-tag="' + (o.est == null ? '' : o.est) + '" value="' + (o.est == null ? '' : o.est) + '" placeholder="฿"></div>').join('');
+}
+function refreshAlso() {
+  const c = sheetCtx; if (!c || c.type !== 'buy') return;
+  $$('.al-paid', sheetRoot()).forEach(i => { if (i.dataset.edited === '1' || i.dataset.tag === '') return; const t = num(i.dataset.tag); i.value = round2(c.disc ? t * (1 - c.disc / 100) : t); });
 }
 function buyKw() { const e = $('#b-kw', sheetRoot()); if (!e) return; const v = num(gv('b-paid')); const t = num(gv('b-tag')); e.textContent = v == null ? '' : '≈ ' + kwd(v) + (t != null && v < t ? '  ·  saved ' + thb(round2(t - v)) : ''); }
 function applyDisc(p) {
@@ -793,16 +848,28 @@ function applyDisc(p) {
   c.disc = c.disc === p ? null : p; c.paidEdited = false;
   $('#b-paid', sheetRoot()).value = round2(c.disc ? t * (1 - c.disc / 100) : t);
   $$('.chip', sheetRoot()).forEach(b => { const on = +b.dataset.v === c.disc; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  buyKw();
+  buyKw(); refreshAlso();
 }
-function confirmBuy() {
-  const c = sheetCtx; const it = byId(S.items, c.id); if (!it) return closeSheet();
+async function confirmBuy() {
+  const c = sheetCtx; if (!c || c.busy) return; const it = byId(S.items, c.id); if (!it) return closeSheet();
   const paid = num(gv('b-paid')); if (paid == null) return showErr('Enter the price you paid.');
-  const tag = num(gv('b-tag'));
-  it.bought = true; it.paid = paid; it.disc = c.disc || null; it.boughtAt = c.dateTouched ? (gv('b-date') || todayStr()) : todayStr();
+  const extras = [];
+  for (const r of $$('.alrow', sheetRoot())) {
+    const cb = r.querySelector('input[type=checkbox]'); if (!cb.checked) continue; const o = byId(S.items, cb.dataset.id); if (!o) continue;
+    const pi = r.querySelector('.al-paid'), v = num(pi.value); if (v == null) return showErr('Enter the price paid for “' + o.name + '”.');
+    extras.push({ o, v, disc: (c.disc && pi.dataset.edited !== '1') ? c.disc : null });
+  }
+  c.busy = true; const tag = num(gv('b-tag')); const day = c.dateTouched ? (gv('b-date') || todayStr()) : todayStr();
+  it.bought = true; it.paid = paid; it.disc = c.disc || null; it.boughtAt = day;
   if (it.est == null && tag != null) it.est = tag;
-  c.d.photos.forEach(p => it.photos.push(p)); c.staged.clear(); c.cancel = null;
-  save(); closeSheet(); render(); toast('Bought · ' + thb(paid));
+  c.d.photos.forEach(p => it.photos.push(p));
+  for (const x of extras) {
+    x.o.bought = true; x.o.paid = x.v; x.o.disc = x.disc; x.o.boughtAt = day;
+    for (const p of c.d.photos) { try { const rec = await photoGet(p.id); if (!rec) continue; const nid = uid('ph'); await photoPut(nid, rec); x.o.photos.push({ id: nid, kind: 'receipt' }); } catch (e) {} }
+  }
+  c.staged.clear(); c.cancel = null;
+  const total = paid + extras.reduce((s, x) => s + x.v, 0);
+  save(); closeSheet(); render(); toast(extras.length ? 'Bought ' + (extras.length + 1) + ' items · ' + thb(total) : 'Bought · ' + thb(paid));
 }
 
 /* ---- links (shared by store + place sheets) ---- */
@@ -861,7 +928,7 @@ function saveStore() {
 }
 function deleteStore() {
   const c = sheetCtx;
-  if (!c.armed) { c.armed = true; readStoreForm(); drawStoreSheet(); const n = storeItems(c.d.id).length; showErr('This also deletes its ' + n + ' item' + (n === 1 ? '' : 's') + ' and photos. Tap the red button to confirm.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readStoreForm(); drawStoreSheet(); } }, 5000); return; }
+  if (!c.armed) { c.armed = true; readStoreForm(); drawStoreSheet(); const n = ownStoreItems(c.d.id).length; showErr('This also deletes its ' + n + ' item' + (n === 1 ? '' : 's') + ' and photos. Tap the red button to confirm.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readStoreForm(); drawStoreSheet(); } }, 5000); return; }
   const id = c.d.id; const st = byId(S.stores, id);
   if (st) st.photos.forEach(p => photoDel(p.id));
   S.items.filter(i => i.storeId === id).forEach(i => i.photos.forEach(p => photoDel(p.id)));
@@ -897,7 +964,7 @@ function commitSpot() {
 function saveSpot() { if (!commitSpot()) return; closeSheet(); render(); toast('Saved'); }
 function deleteSpot() {
   const c = sheetCtx;
-  if (!c.armed) { c.armed = true; readSpotForm(); drawSpotSheet(); const n = spotItems(c.d.id).length; showErr(n ? 'This also deletes its ' + n + ' item' + (n === 1 ? '' : 's') + '. Tap the red button to confirm.' : 'Tap the red button to delete this spot.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readSpotForm(); drawSpotSheet(); } }, 5000); return; }
+  if (!c.armed) { c.armed = true; readSpotForm(); drawSpotSheet(); const n = ownSpotItems(c.d.id).length; showErr(n ? 'This also deletes its ' + n + ' item' + (n === 1 ? '' : 's') + '. Tap the red button to confirm.' : 'Tap the red button to delete this spot.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readSpotForm(); drawSpotSheet(); } }, 5000); return; }
   const id = c.d.id; S.items.filter(i => i.spotId === id).forEach(i => i.photos.forEach(p => photoDel(p.id)));
   S.items = S.items.filter(i => i.spotId !== id); const loc = byId(S.locations, c.locId); loc.spots = loc.spots.filter(p => p.id !== id);
   save(); closeSheet(); render(); toast('Spot deleted');
@@ -926,7 +993,7 @@ function saveLoc() {
 }
 function deleteLoc() {
   const c = sheetCtx;
-  if (!c.armed) { c.armed = true; readLocForm(); drawLocSheet(); const l = byId(S.locations, c.d.id); const n = l.spots.reduce((a, p) => a + spotItems(p.id).length, 0); showErr('This deletes ' + l.spots.length + ' spot' + (l.spots.length === 1 ? '' : 's') + (n ? ' and ' + n + ' item' + (n === 1 ? '' : 's') + ' saved directly on them' : '') + '. Store pages stay. Tap the red button to confirm.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readLocForm(); drawLocSheet(); } }, 6000); return; }
+  if (!c.armed) { c.armed = true; readLocForm(); drawLocSheet(); const l = byId(S.locations, c.d.id); const n = l.spots.reduce((a, p) => a + ownSpotItems(p.id).length, 0); showErr('This deletes ' + l.spots.length + ' spot' + (l.spots.length === 1 ? '' : 's') + (n ? ' and ' + n + ' item' + (n === 1 ? '' : 's') + ' saved directly on them' : '') + '. Store pages stay. Tap the red button to confirm.'); setTimeout(() => { if (sheetCtx === c && c.armed) { c.armed = false; readLocForm(); drawLocSheet(); } }, 6000); return; }
   const l = byId(S.locations, c.d.id); const ids = l.spots.map(p => p.id);
   S.items.filter(i => ids.includes(i.spotId)).forEach(i => i.photos.forEach(p => photoDel(p.id)));
   S.items = S.items.filter(i => !ids.includes(i.spotId)); S.locations = S.locations.filter(x => x.id !== l.id);
@@ -1089,6 +1156,9 @@ document.addEventListener('click', e => {
     case 'saveItem': return saveItem();
     case 'delItem': return deleteItem();
     case 'swipeDel': return quickDelete(id);
+    case 'swipeDup': { const it = byId(S.items, id); if (it) dupFrom(it); return; }
+    case 'dupDraft': { readItemForm(); const c = sheetCtx; const src = clone(c.d); src.photos = src.photos.filter(p => !c.staged.has(p.id)); dupFrom(src); return; }
+    case 'clearSearch': { ui.q = ''; const q = $('#q'); q.value = ''; render(); q.blur(); return; }
     case 'toastAct': { const f = toastFn; toastFn = null; const t = $('#toast'); if (t) t.remove(); if (f) f(); return; }
     case 'buyDraft': { readItemForm(); const d = sheetCtx.d; d.bought = true; d.paid = d.est; if (!sheetCtx.dateTouched) d.boughtAt = null; drawItemSheet(); return; }
     case 'unbuyDraft': { readItemForm(); const d = sheetCtx.d; d.bought = false; d.paid = null; d.boughtAt = null; d.disc = null; sheetCtx.dateTouched = false; drawItemSheet(); return; }
@@ -1131,6 +1201,7 @@ document.addEventListener('input', e => {
   if (t.id === 'f-est' || t.id === 'f-paid') return updateKw();
   if (t.id === 'conv') { const v = num(t.value); const o = $('#convOut'); if (o) o.textContent = v == null ? ' ' : thb(v) + ' ≈ ' + kwd(v); return; }
   if (t.id === 'b-tag') { const c = sheetCtx; const v = num(t.value); if (c.disc && v != null) $('#b-paid').value = round2(v * (1 - c.disc / 100)); else if (!c.paidEdited) $('#b-paid').value = t.value; return buyKw(); }
+  if (t.classList && t.classList.contains('al-paid')) { t.dataset.edited = '1'; const cb = t.closest('.alrow').querySelector('input[type=checkbox]'); if (cb) cb.checked = true; return; }
   if (t.id === 'b-paid') { const c = sheetCtx; c.paidEdited = true; c.disc = null; $$('.chip', sheetRoot()).forEach(b => { b.classList.remove('on'); b.setAttribute('aria-pressed', 'false'); }); return buyKw(); }
 });
 document.addEventListener('keydown', e => {
@@ -1154,10 +1225,10 @@ async function init() {
 }
 let lastY = 0;
 window.addEventListener('scroll', () => { const f = $('#fab'); if (!f || f.hidden) return; const y = window.scrollY; if (y > lastY + 6 && y > 140) f.classList.add('away'); else if (y < lastY - 6 || y < 140) f.classList.remove('away'); lastY = y; }, { passive: true });
-window.__bkk = { get S() { return S; }, ui };
+window.__bkk = { get S() { return S; }, ui, toast, photoGet };
 init();
 })();
 
 </script>
-<script>if('serviceWorker' in navigator){window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').catch(function(){});});}</script>
+<script>if('serviceWorker' in navigator){var had=!!navigator.serviceWorker.controller;navigator.serviceWorker.addEventListener('controllerchange',function(){if(!had){had=true;return;}if(window.__bkk)window.__bkk.toast('App updated',{label:'Reload',fn:function(){location.reload();}});});window.addEventListener('load',function(){navigator.serviceWorker.register('sw.js').then(function(reg){document.addEventListener('visibilitychange',function(){if(!document.hidden)reg.update().catch(function(){});});}).catch(function(){});});}</script>
 </body></html>

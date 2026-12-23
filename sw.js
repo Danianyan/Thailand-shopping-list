@@ -1,6 +1,6 @@
 /* Offline cache for the Thailand shopping list. Opens instantly from the saved copy,
    then quietly refreshes it when there is a connection. Your list itself is stored separately in the browser database. */
-const CACHE = 'thailand-list-eba0e0989b';
+const CACHE = 'thailand-list-6b74d73d25';
 const CORE = ["./", "index.html", "manifest.webmanifest", "icon-180.png", "icon-192.png", "icon-512.png"];
 const OPTIONAL = ["fonts/figtree-latin-wght-normal.woff2", "fonts/dm-mono-latin-400-normal.woff2", "fonts/dm-mono-latin-500-normal.woff2"];
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(async c => { await c.addAll(CORE); await Promise.all(OPTIONAL.map(u => c.add(u).catch(() => {}))); }).then(() => self.skipWaiting())); });
